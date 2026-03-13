@@ -1,0 +1,227 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <title>Wintop Quotation Pro - 实时联动在线版</title>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/PapaParse/5.3.2/papaparse.min.js"></script>
+    <style>
+        :root { --wintop-blue: #003366; --panel-bg: #f4f7f9; }
+        body { font-family: "Microsoft YaHei", sans-serif; background: #e9ecef; margin: 0; padding: 20px; }
+        
+        /* 编辑面板 */
+        .admin-panel { max-width: 1100px; margin: 0 auto 30px; background: white; padding: 25px; border-radius: 12px; box-shadow: 0 4px 20px rgba(0,0,0,0.1); }
+        .status-tag { font-size: 12px; margin-bottom: 15px; display: inline-flex; align-items: center; gap: 8px; padding: 5px 12px; border-radius: 20px; background: #fff1f0; color: #f5222d; border: 1px solid #ffa39e; }
+        .status-tag.online { background: #f6ffed; color: #52c41a; border: 1px solid #b7eb8f; }
+
+        .input-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 15px; }
+        .f-item { display: flex; flex-direction: column; }
+        label { font-size: 12px; font-weight: bold; color: #555; margin-bottom: 5px; }
+        input, select { padding: 9px; border: 1px solid #d9d9d9; border-radius: 4px; font-size: 13px; }
+        
+        #destSearch { background: #fffbe6; border: 1px solid #ffe58f; font-weight: bold; }
+
+        /* A4 纸张布局 */
+        #quo-page { 
+            width: 210mm; min-height: 297mm; padding: 12mm; margin: auto; 
+            background: white; box-sizing: border-box; box-shadow: 0 0 20px rgba(0,0,0,0.15); 
+            font-family: "Arial", sans-serif; position: relative;
+        }
+        .header { display: flex; justify-content: space-between; border-bottom: 2px solid #000; padding-bottom: 8px; margin-bottom: 15px; }
+        .logo img { width: 180px; }
+        .co-info { font-size: 9px; text-align: right; line-height: 1.3; }
+        .quo-title { text-align: center; font-size: 22px; font-weight: bold; margin: 15px 0; text-decoration: underline; }
+        
+        .meta-table { width: 100%; border-collapse: collapse; font-size: 10.5px; margin-bottom: 15px; }
+        .main-table { width: 100%; border-collapse: collapse; font-size: 9.2px; table-layout: fixed; }
+        .main-table th, .main-table td { border: 1px solid black; padding: 5px; }
+        .main-table th { background: #d9d9d9; font-weight: bold; }
+        .bg-gray { background: #f2f2f2; font-weight: bold; font-size: 10px; }
+        .text-right { text-align: right; }
+        .text-center { text-align: center; }
+
+        .rem-box { border: 1px solid #000; padding: 10px; font-size: 9.5px; margin-top: 15px; line-height: 1.5; }
+        .sign-area { margin-top: 40px; display: flex; justify-content: space-between; }
+        .sign-line { border-top: 1px solid #000; width: 230px; text-align: center; padding-top: 6px; font-size: 11px; font-weight: bold; }
+
+        @media print {
+            .admin-panel { display: none; }
+            #quo-page { width: 100%; margin: 0; padding: 8mm; box-shadow: none; }
+            body { background: white; padding: 0; }
+        }
+    </style>
+</head>
+<body>
+
+<div class="admin-panel">
+    <div id="status" class="status-tag">● 正在连接 Google Sheets CSV 数据源...</div>
+
+    <div class="input-grid">
+        <div class="f-item" style="grid-column: span 2;"><label>客户全称 (Customer Full Name)</label><input type="text" id="inFull" value="Lianjun Technology (Thailand) Co., Ltd." oninput="update()"></div>
+        <div class="f-item"><label>客户缩写 (用于编号)</label><input type="text" id="inShort" value="LJ" maxlength="3" oninput="update()"></div>
+        <div class="f-item"><label>日期</label><input type="date" id="inDate" oninput="update()"></div>
+        <div class="f-item"><label>当日序号</label><input type="number" id="inSeq" value="1" min="1" oninput="update()"></div>
+        <div class="f-item"><label>业务类型</label><select id="inBiz" onchange="update()"><option>FCL IMP</option><option>FCL EXP</option></select></div>
+        <div class="f-item"><label>港口 (POL/POD)</label><select id="inPort" onchange="refreshDatalist()"><option value="LCB">LCB</option><option value="PAT/SSW">PAT/SSW</option></select></div>
+        <div class="f-item" style="grid-column: span 2;">
+            <label>🔎 实时运费查询 (输入关键字，自动加价 1000)</label>
+            <input type="text" id="destSearch" list="destData" placeholder="搜索目的地..." oninput="handleAutoSelect()">
+            <datalist id="destData"></datalist>
+        </div>
+    </div>
+
+    <div id="feeConfig" style="margin-top:20px; display:grid; grid-template-columns: 1fr 1fr; gap:12px;">
+        </div>
+
+    <button onclick="window.print()" style="margin-top:25px; width:100%; padding:15px; background:var(--wintop-blue); color:white; border:none; border-radius:8px; cursor:pointer; font-weight:bold; font-size:16px;">确认信息并生成 PDF 报价单</button>
+</div>
+
+<div id="quo-page">
+    <div class="header">
+        <div class="logo"><img src="https://drive.google.com/thumbnail?id=1OzpsU7oWQTLkb_4JknvZeCcpQprTgizE&sz=w600"></div>
+        <div class="co-info">
+            <strong>WINTOP INTERNATIONAL LOGISTICS CO., LTD.</strong><br>
+            89/70, 71 Mu 15, Enterprise Park, Bang Na-Trad Road, Km.5,<br>
+            Bang Phli, Samut Prakan, Thailand 10540. TAX ID: 0115564027336
+        </div>
+    </div>
+
+    <div class="quo-title">QUOTATION (报价单)</div>
+
+    <table class="meta-table">
+        <tr><td width="12%"><strong>TO:</strong></td><td width="53%"><span id="vFull"></span></td><td width="15%"><strong>DATE:</strong></td><td><span id="vDate"></span></td></tr>
+        <tr><td><strong>ATTN:</strong></td><td>PURCHASING DEPT.</td><td><strong>QUO NO:</strong></td><td><span id="vNo"></span></td></tr>
+        <tr><td><strong>TYPE:</strong></td><td><span id="vBiz"></span></td><td><strong>PORT:</strong></td><td><span id="vPort"></span></td></tr>
+    </table>
+
+    <table class="main-table">
+        <thead>
+            <tr><th width="4%">NO</th><th width="32%">DESCRIPTION (项目)</th><th width="8%">CUR</th><th width="10%">20'GP</th><th width="10%">40'HQ</th><th width="8%">UNIT</th><th width="28%">REMARKS (备注)</th></tr>
+        </thead>
+        <tbody id="vServiceBody"><tr class="bg-gray"><td colspan="7">1. SERVICE FEES (服务费)</td></tr></tbody>
+        <tbody id="vReimBody"><tr class="bg-gray"><td colspan="7">2. REIMBURSEMENT (实报实销 - 仅供参考)</td></tr></tbody>
+    </table>
+
+    <div class="rem-box">
+        <strong>REMARKS (备注):</strong><br>
+        1. Above rates are subject to 7% VAT.<br>
+        2. Trucking free time for loading/unloading is 4 hours, OT charge 500 THB/hr.<br>
+        3. Duties, taxes and port charges are at actual cost as per receipts.
+    </div>
+
+    <div class="sign-area">
+        <div class="sign-line">AUTHORIZED SIGNATURE (CUSTOMER)</div>
+        <div class="sign-line">AUTHORIZED SIGNATURE (WINTOP)</div>
+    </div>
+</div>
+
+<script>
+    // --- CSV 链接配置 ---
+    const CSV_URLS = {
+        "LCB": "https://docs.google.com/spreadsheets/d/e/2PACX-1vSsf5eYDxNW03cD-Huw-omnivDeXQFSs2d_bpssRFQgDpV9UpET4OUtqbEVnaBSyOvHRSFS01FW33Pa/pub?gid=1725174218&single=true&output=csv",
+        "PAT/SSW": "https://docs.google.com/spreadsheets/d/e/2PACX-1vSsf5eYDxNW03cD-Huw-omnivDeXQFSs2d_bpssRFQgDpV9UpET4OUtqbEVnaBSyOvHRSFS01FW33Pa/pub?gid=182526810&single=true&output=csv"
+    };
+
+    let freightDB = { "LCB": {}, "PAT/SSW": {} };
+
+    const serviceConfigs = [
+        { id:1, name:"Customs Clearance Charge (报关费)", amt:3000, unit:"Entry", rem:"Normal clearance" },
+        { id:2, name:"Handling Charge (操作费)", amt:2000, unit:"Set", rem:"Per Set" },
+        { id:3, name:"Handling Charge (>15 items) (超项费)", amt:2000, unit:"Set", rem:"Add-on charge" },
+        { id:4, name:"Customs Recordation Fee (海关注册费)", amt:3000, unit:"Time", rem:"新公司抬头报关需备案，已备案不重复收" },
+        { id:5, name:"Trucking Fee (拖车费)", amt:0, unit:"Trip", rem:"" }
+    ];
+
+    const reimItems = [
+        ["D/O Fee (换单费)", "1300", "1300", "BL"], ["THC (码头费)", "2900", "4300", "Cont"], ["Port Charge", "120", "120", "Cont"], ["Port Admin", "100", "200", "Cont"], ["Lift On/Off", "800", "1200", "Cont"], ["Cleaning Fee", "200", "400", "Cont"], ["EDI Fee", "100", "100", "Entry"], ["Customs Exam", "1500", "2500", "Cont"], ["Storage/Demurrage", "At Cost", "At Cost", "Day"], ["Duty & Tax", "At Cost", "At Cost", "Entry"], ["Repairing Fee", "At Cost", "At Cost", "Cont"], ["Insurance", "At Cost", "At Cost", "Set"], ["CO / Form E", "1500", "1500", "Set"], ["Status Charge", "500", "500", "Cont"], ["Facility Fee", "200", "200", "Cont"], ["Other Fees", "At Cost", "At Cost", "Set"]
+    ];
+
+    // --- 数据抓取逻辑 ---
+    async function syncData() {
+        const statusEl = document.getElementById('status');
+        try {
+            for (let port in CSV_URLS) {
+                // 使用 PapaParse 直接读取远程 CSV
+                await new Promise((resolve) => {
+                    Papa.parse(CSV_URLS[port], {
+                        download: true,
+                        complete: function(results) {
+                            results.data.forEach(row => {
+                                if (row[0] && row[1]) {
+                                    freightDB[port][row[0].trim()] = parseFloat(row[1].toString().replace(/,/g, ''));
+                                }
+                            });
+                            resolve();
+                        }
+                    });
+                });
+            }
+            statusEl.innerText = "● Google Sheets 数据同步成功 (在线)";
+            statusEl.classList.add('online');
+            refreshDatalist();
+        } catch (e) {
+            statusEl.innerText = "● 同步失败：请确保表格已“发布到网络”且公开";
+        }
+    }
+
+    function refreshDatalist() {
+        const port = document.getElementById('inPort').value;
+        const dl = document.getElementById('destData');
+        dl.innerHTML = "";
+        Object.keys(freightDB[port]).forEach(d => {
+            let opt = document.createElement('option'); opt.value = d;
+            dl.appendChild(opt);
+        });
+        update();
+    }
+
+    function handleAutoSelect() {
+        const port = document.getElementById('inPort').value;
+        const val = document.getElementById('destSearch').value;
+        if(freightDB[port][val]) {
+            const finalFee = freightDB[port][val] + 1000;
+            document.getElementById('f5_amt').value = finalFee;
+            document.getElementById('f5_rem').value = `From ${port} to ${val}`;
+            update();
+        }
+    }
+
+    function update() {
+        const dt = document.getElementById('inDate').value;
+        const short = (document.getElementById('inShort').value || "WT").toUpperCase();
+        const seq = document.getElementById('inSeq').value.toString().padStart(2, '0');
+        
+        document.getElementById('vFull').innerText = document.getElementById('inFull').value;
+        document.getElementById('vDate').innerText = dt;
+        document.getElementById('vNo').innerText = `${short}WT${dt.replace(/-/g,'')}${seq}`;
+        document.getElementById('vBiz').innerText = document.getElementById('inBiz').value;
+        document.getElementById('vPort').innerText = document.getElementById('inPort').value;
+
+        serviceConfigs.forEach(cfg => {
+            const val = Number(document.getElementById(`f${cfg.id}_amt`).value).toLocaleString();
+            document.getElementById(`v${cfg.id}A20`).innerText = val;
+            document.getElementById(`v${cfg.id}A40`).innerText = val;
+            document.getElementById(`v${cfg.id}R`).innerText = document.getElementById(`f${cfg.id}_rem`).value;
+        });
+    }
+
+    // --- 初始化 ---
+    window.onload = () => {
+        const feeBox = document.getElementById('feeConfig');
+        const vBody = document.getElementById('vServiceBody');
+        serviceConfigs.forEach((cfg, i) => {
+            feeBox.innerHTML += `<div class="f-item"><label>${cfg.name}</label><div style="display:flex;gap:5px"><input type="number" id="f${cfg.id}_amt" value="${cfg.amt}" style="width:85px" oninput="update()"><input type="text" id="f${cfg.id}_rem" value="${cfg.rem}" style="flex:1" oninput="update()"></div></div>`;
+            vBody.innerHTML += `<tr><td class="text-center">${i+1}</td><td>${cfg.name}</td><td class="text-center">THB</td><td id="v${cfg.id}A20" class="text-right"></td><td id="v${cfg.id}A40" class="text-right"></td><td class="text-center">${cfg.unit}</td><td id="v${cfg.id}R" style="font-size:8px"></td></tr>`;
+        });
+
+        const vReim = document.getElementById('vReimBody');
+        reimItems.forEach((item, idx) => {
+            vReim.innerHTML += `<tr><td class="text-center">${idx+6}</td><td>${item[0]}</td><td class="text-center">THB</td><td class="text-right">${item[1]}</td><td class="text-right">${item[2]}</td><td class="text-center">${item[3]}</td><td>At Cost (实报实销)</td></tr>`;
+        });
+
+        document.getElementById('inDate').valueAsDate = new Date();
+        syncData();
+    };
+</script>
+
+</body>
+</html>
